@@ -52,7 +52,7 @@ function renderAuthArea() {
 
 // ===== Pages =====
 function pageHome() {
-  const featured = MENU.slice(0, 6);
+  const featured = menu.slice(0, 6);
   return `
     <section class="hero">
       <div>
@@ -72,37 +72,37 @@ function productCard(item) {
     <article class="card">
       <img src="${escapeHTML(item.image)}" alt="${escapeHTML(item.name)}" loading="lazy" />
       <div class="card-body">
-        <span class="tag">${escapeHTML(item.category)}</span>
+        <span class="badge">${escapeHTML(item.category)}</span>
         <h3>${escapeHTML(item.name)}</h3>
         <p>${escapeHTML(item.description)}</p>
-        <div class="card-foot">
-          <strong>${money(item.price)}</strong>
-          <div>
-            <button class="btn-small fav-btn" data-id="${item.id}" title="Favorite">${fav ? "♥" : "♡"}</button>
-            <button class="btn btn-small add-btn" data-id="${item.id}">Add</button>
-          </div>
+        <div class="card-meta">
+          <span class="price">${money(item.price)}</span>
+        </div>
+        <div class="card-actions">
+          <button class="fav-btn" data-id="${item.id}" title="Favorite">${fav ? "♥" : "♡"}</button>
+          <button class="btn btn-small add-btn" data-id="${item.id}">Add to cart</button>
         </div>
       </div>
     </article>`;
 }
 
 function pageMenu() {
-  const cats = ["All", ...new Set(MENU.map((m) => m.category))];
+  const cats = ["All", ...new Set(menu.map((m) => m.category))];
   return `
     <h2 class="section-title">Our Menu</h2>
     <div class="toolbar">
-      <input id="search" type="search" placeholder="Search drinks..." />
-      <select id="sort">
+      <input id="search" class="search" type="search" placeholder="Search drinks..." />
+      <select id="sort" class="sort">
         <option value="">Sort: default</option>
         <option value="price-asc">Price: low to high</option>
         <option value="price-desc">Price: high to low</option>
         <option value="name">Name A-Z</option>
       </select>
-      <div class="chips">
-        ${cats.map((c) => `<button class="chip" data-cat="${escapeHTML(c)}">${escapeHTML(c)}</button>`).join("")}
-      </div>
     </div>
-    <div id="menu-grid" class="grid">${MENU.map(productCard).join("")}</div>
+    <div class="filters">
+      ${cats.map((c, i) => `<button class="chip${i === 0 ? " active" : ""}" data-cat="${escapeHTML(c)}">${escapeHTML(c)}</button>`).join("")}
+    </div>
+    <div id="menu-grid" class="grid" style="margin-top:22px">${menu.map(productCard).join("")}</div>
   `;
 }
 
@@ -113,7 +113,7 @@ function pageCart() {
   }
   let total = 0;
   const rows = items.map((i) => {
-    const item = MENU.find((m) => m.id === i.id);
+    const item = getMenuItem(i.id);
     if (!item) return "";
     const line = item.price * i.qty;
     total += line;
@@ -131,12 +131,12 @@ function pageCart() {
   });
   return `
     <h2 class="section-title">Your Cart</h2>
-    <table class="table">
+    <table>
       <thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
       <tbody>${rows.join("")}</tbody>
     </table>
-    <div class="cart-actions">
-      <button id="clear-cart" class="btn btn-small">Clear cart</button>
+    <div class="toolbar" style="margin-top:20px">
+      <button id="clear-cart" class="btn btn-ghost">Clear cart</button>
       <strong>Total: ${money(total)}</strong>
       <a href="index.html#/checkout" class="btn">Checkout</a>
     </div>`;
@@ -148,17 +148,19 @@ function pageCheckout() {
   const user = currentUser();
   return `
     <h2 class="section-title">Checkout</h2>
-    <form id="checkout-form" class="form">
-      <label>Name <input name="name" required value="${escapeHTML(user ? user.name : "")}" /></label>
-      <label>Phone <input name="phone" required /></label>
-      <label>Order type
-        <select name="type">
-          <option value="pickup">Pickup</option>
-          <option value="dine-in">Dine-in</option>
-          <option value="delivery">Delivery</option>
-        </select>
-      </label>
-      <label>Note <textarea name="note" rows="2"></textarea></label>
+    <form id="checkout-form" class="panel">
+      <div class="form-row">
+        <label>Name <input name="name" required value="${escapeHTML(user ? user.name : "")}" /></label>
+        <label>Phone <input name="phone" required /></label>
+        <label>Order type
+          <select name="type">
+            <option value="pickup">Pickup</option>
+            <option value="dine-in">Dine-in</option>
+            <option value="delivery">Delivery</option>
+          </select>
+        </label>
+        <label>Note <textarea name="note" rows="2"></textarea></label>
+      </div>
       <button class="btn" type="submit">Place order</button>
     </form>`;
 }
@@ -176,20 +178,20 @@ function orderCard(o) {
   const idx = Math.max(0, steps.indexOf(o.status));
   const pct = Math.round(((idx + 1) / steps.length) * 100);
   return `
-    <div class="order">
-      <div class="order-head">
+    <div class="panel" style="margin-bottom:16px">
+      <div class="toolbar">
         <strong>#${escapeHTML(o.id)}</strong>
-        <span>${escapeHTML(o.status)}</span>
+        <span class="status ${escapeHTML(o.status.toLowerCase())}">${escapeHTML(o.status)}</span>
         <span>${money(o.total)}</span>
       </div>
-      <div class="progress"><div style="width:${pct}%"></div></div>
+      <div class="progress"><span style="width:${pct}%"></span></div>
       <small>${steps.map((s, i) => (i <= idx ? "● " : "○ ") + s).join("  ")}</small>
     </div>`;
 }
 
 function pageFavorites() {
   const favIds = favorites();
-  const items = MENU.filter((m) => favIds.includes(m.id));
+  const items = menu.filter((m) => favIds.includes(m.id));
   if (!items.length) return `<div class="empty">No favorites yet. Tap ♡ on any drink.</div>`;
   return `<h2 class="section-title">Favorites</h2><div class="grid">${items.map(productCard).join("")}</div>`;
 }
@@ -198,7 +200,7 @@ function pageReviews() {
   const list = reviews();
   const user = currentUser();
   const form = user
-    ? `<form id="review-form" class="form">
+    ? `<form id="review-form" class="panel" style="margin-bottom:24px">
          <label>Rating
            <select name="rating">
              <option value="5">5 - Loved it</option>
@@ -214,9 +216,9 @@ function pageReviews() {
     : `<p><a href="index.html#/login">Login</a> to write a review.</p>`;
   const items = list.length
     ? list.map((r) => `
-        <div class="review">
-          <div><strong>${escapeHTML(r.name)}</strong> <span class="stars">${stars(r.rating)}</span></div>
-          <p>${escapeHTML(r.comment)}</p>
+        <div class="review-card" style="margin-bottom:14px">
+          <header><strong>${escapeHTML(r.name)}</strong> <span class="stars">${stars(r.rating)}</span></header>
+          <p>${escapeHTML(r.text)}</p>
         </div>`).join("")
     : `<div class="empty">No reviews yet.</div>`;
   return `<h2 class="section-title">Reviews</h2>${form}${items}`;
@@ -225,18 +227,18 @@ function pageReviews() {
 function pageLogin() {
   return `
     <h2 class="section-title">Login</h2>
-    <form id="login-form" class="form">
+    <form id="login-form" class="panel" style="max-width:420px">
       <label>Email <input type="email" name="email" required /></label>
       <label>Password <input type="password" name="password" required /></label>
       <button class="btn" type="submit">Login</button>
     </form>
-    <p>New here? <a href="index.html#/signup">Create an account</a></p>`;
+    <p style="margin-top:14px">New here? <a href="index.html#/signup">Create an account</a></p>`;
 }
 
 function pageSignup() {
   return `
     <h2 class="section-title">Sign up</h2>
-    <form id="signup-form" class="form">
+    <form id="signup-form" class="panel" style="max-width:420px">
       <label>Name <input name="name" required /></label>
       <label>Email <input type="email" name="email" required /></label>
       <label>Password <input type="password" name="password" minlength="4" required /></label>
@@ -247,7 +249,7 @@ function pageSignup() {
 function pageAdmin() {
   const all = orders();
   const revenue = all.reduce((s, o) => s + Number(o.total || 0), 0);
-  const users = Object.keys(users() || {}).length;
+  const userCount = users().length;
   const rows = all.length
     ? all.map((o) => `
         <tr>
@@ -265,11 +267,11 @@ function pageAdmin() {
   return `
     <h2 class="section-title">Admin Panel</h2>
     <div class="stats">
-      <div class="stat"><span>Orders</span><strong>${all.length}</strong></div>
-      <div class="stat"><span>Revenue</span><strong>${money(revenue)}</strong></div>
-      <div class="stat"><span>Users</span><strong>${users}</strong></div>
+      <div class="stat"><div class="num">${all.length}</div><div class="label">Orders</div></div>
+      <div class="stat"><div class="num">${money(revenue)}</div><div class="label">Revenue</div></div>
+      <div class="stat"><div class="num">${userCount}</div><div class="label">Users</div></div>
     </div>
-    <table class="table">
+    <table>
       <thead><tr><th>ID</th><th>Name</th><th>Total</th><th>Status</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
@@ -328,7 +330,7 @@ function bindPage(path) {
     let activeCat = "All";
 
     const draw = () => {
-      let list = MENU.slice();
+      let list = menu.slice();
       if (activeCat !== "All") list = list.filter((m) => m.category === activeCat);
       const q = search.value.trim().toLowerCase();
       if (q) list = list.filter((m) => m.name.toLowerCase().includes(q));
@@ -338,7 +340,7 @@ function bindPage(path) {
       grid.innerHTML = list.length
         ? list.map(productCard).join("")
         : `<div class="empty">No drinks match your search.</div>`;
-      bindPage("/menu-dynamic");
+      bindCardButtons();
     };
 
     search.addEventListener("input", draw);
@@ -369,7 +371,7 @@ function bindPage(path) {
 
   if (path === "/checkout") {
     const form = document.getElementById("checkout-form");
-    form.addEventListener("submit", (e) => {
+    if (form) form.addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(form);
       const order = placeOrder({
@@ -393,7 +395,7 @@ function bindPage(path) {
     if (form) form.addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(form);
-      addReview(Number(fd.get("rating")), fd.get("comment"));
+      addReview(fd.get("rating"), fd.get("comment"));
       toast("Thanks for your review!");
       router();
     });
@@ -403,8 +405,8 @@ function bindPage(path) {
     document.getElementById("login-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const ok = login(fd.get("email"), fd.get("password"));
-      if (!ok) return toast("Wrong email or password");
+      const user = login(fd.get("email"), fd.get("password"));
+      if (!user) return toast("Wrong email or password");
       toast("Welcome back!");
       location.hash = "#/menu";
     });
@@ -415,7 +417,7 @@ function bindPage(path) {
       e.preventDefault();
       const fd = new FormData(e.target);
       const res = signup(fd.get("name"), fd.get("email"), fd.get("password"));
-      if (res && res.error) return toast(res.error);
+      if (res.error) return toast(res.error);
       toast("Account created!");
       location.hash = "#/menu";
     });
@@ -429,6 +431,23 @@ function bindPage(path) {
       })
     );
   }
+}
+
+// Re-attach add and favorite buttons after the menu grid is redrawn
+function bindCardButtons() {
+  document.querySelectorAll(".add-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      addToCart(Number(b.dataset.id));
+      updateCartBadge();
+      toast("Added to cart");
+    })
+  );
+  document.querySelectorAll(".fav-btn").forEach((b) =>
+    b.addEventListener("click", () => {
+      toggleFavorite(Number(b.dataset.id));
+      router();
+    })
+  );
 }
 
 // ===== Boot =====

@@ -1,12 +1,18 @@
 // Store helpers: localStorage data, auth, cart, favorites, orders, reviews, points
 const KEYS = {
-  users: 'bb_users',
-  session: 'bb_session',
-  cart: 'bb_cart',
-  favorites: 'bb_favorites',
-  orders: 'bb_orders',
-  reviews: 'bb_reviews'
+  users: 'cs_users',
+  session: 'cs_session',
+  cart: 'cs_cart',
+  favorites: 'cs_favorites',
+  orders: 'cs_orders',
+  reviews: 'cs_reviews'
 };
+
+// Starter reviews shown the first time the site opens
+const SEED_REVIEWS = [
+  { id: 1, name: 'Ayesha', rating: 5, text: 'The cappuccino is perfect and the croissants are fresh.', date: '2025-01-10' },
+  { id: 2, name: 'Bilal', rating: 4, text: 'Great cold brew. Quick service at the counter.', date: '2025-01-12' }
+];
 
 function readJSON(key, fallback) {
   try {
@@ -27,8 +33,8 @@ function users() {
   if (list) return list;
   // Seed an admin account and a demo customer
   const seed = [
-    { name: 'Admin', email: 'admin@brewbean.com', password: 'admin123', role: 'admin', points: 0 },
-    { name: 'Demo User', email: 'demo@brewbean.com', password: 'demo123', role: 'customer', points: 50 }
+    { name: 'Admin', email: 'admin@coffeeshop.com', password: 'admin123', role: 'admin', points: 0 },
+    { name: 'Demo User', email: 'demo@coffeeshop.com', password: 'demo123', role: 'customer', points: 50 }
   ];
   writeJSON(KEYS.users, seed);
   return seed;
@@ -44,24 +50,26 @@ function currentUser() {
   return users().find(u => u.email === email) || null;
 }
 
+// Returns the user on success, or null on failure
 function login(email, password) {
-  const user = users().find(u => u.email === email.trim().toLowerCase() && u.password === password);
-  if (!user) return { ok: false, message: 'Wrong email or password.' };
+  const user = users().find(u => u.email === String(email).trim().toLowerCase() && u.password === password);
+  if (!user) return null;
   localStorage.setItem(KEYS.session, user.email);
-  return { ok: true, user };
+  return user;
 }
 
+// Returns { user } on success or { error } when the email is taken
 function signup(name, email, password) {
-  const clean = email.trim().toLowerCase();
+  const clean = String(email).trim().toLowerCase();
   const list = users();
   if (list.some(u => u.email === clean)) {
-    return { ok: false, message: 'This email is already registered.' };
+    return { error: 'This email is already registered.' };
   }
-  const user = { name: name.trim(), email: clean, password, role: 'customer', points: 10 };
+  const user = { name: String(name).trim(), email: clean, password: password, role: 'customer', points: 10 };
   list.push(user);
   saveUsers(list);
   localStorage.setItem(KEYS.session, user.email);
-  return { ok: true, user };
+  return { user: user };
 }
 
 function logout() {
@@ -85,12 +93,12 @@ function addToCart(itemId) {
   saveCart(list);
 }
 
-function updateQty(itemId, qty) {
+function updateQty(itemId, delta) {
   let list = cart();
-  if (qty <= 0) list = list.filter(i => i.id !== itemId);
-  else {
-    const found = list.find(i => i.id === itemId);
-    if (found) found.qty = qty;
+  const found = list.find(i => i.id === itemId);
+  if (found) {
+    found.qty += delta;
+    if (found.qty <= 0) list = list.filter(i => i.id !== itemId);
   }
   saveCart(list);
 }
@@ -129,25 +137,27 @@ function getOrderById(id) {
   return orders().find(o => o.id === id) || null;
 }
 
-function placeOrder(customerName, pickupType, note) {
+// Takes the checkout form values and returns the new order, or null if the cart is empty
+function placeOrder(info) {
   const user = currentUser();
   const items = cart();
-  if (!items.length) return { ok: false, message: 'Your cart is empty.' };
+  if (!items.length) return null;
 
   const detailed = items.map(i => {
-    const item = MENU_ITEMS.find(m => m.id === i.id);
+    const item = getMenuItem(i.id);
     return { id: i.id, name: item.name, price: item.price, qty: i.qty };
   });
   const total = detailed.reduce((sum, i) => sum + i.price * i.qty, 0);
 
   const order = {
     id: 'ORD' + Date.now().toString().slice(-6),
-    customer: customerName,
-    email: user ? user.email : 'guest',
+    name: info.name,
+    phone: info.phone,
+    type: info.type,
+    note: info.note || '',
+    userEmail: user ? user.email : 'guest',
     items: detailed,
     total: Number(total.toFixed(2)),
-    pickupType: pickupType,
-    note: note || '',
     status: 'Received',
     createdAt: new Date().toISOString()
   };
@@ -157,10 +167,10 @@ function placeOrder(customerName, pickupType, note) {
   saveOrders(list);
   clearCart();
 
-  // Loyalty points: 1 point per dollar spent
+  // Loyalty points: 1 point per rupee spent
   if (user) addPoints(user.email, Math.floor(total));
 
-  return { ok: true, order };
+  return order;
 }
 
 function updateOrderStatus(orderId, status) {
@@ -180,13 +190,15 @@ function reviews() {
   return SEED_REVIEWS.slice();
 }
 
-function addReview(name, rating, text) {
+// Takes the rating and comment from the review form
+function addReview(rating, text) {
+  const user = currentUser();
   const list = reviews();
   list.unshift({
     id: Date.now(),
-    name: name.trim() || 'Guest',
-    rating: rating,
-    text: text.trim(),
+    name: user ? user.name : 'Guest',
+    rating: Number(rating),
+    text: String(text).trim(),
     date: new Date().toISOString().slice(0, 10)
   });
   writeJSON(KEYS.reviews, list);
