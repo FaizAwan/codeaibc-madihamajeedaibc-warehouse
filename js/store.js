@@ -1,122 +1,208 @@
-// Simple data layer. Everything is saved in localStorage so the app works without a backend.
-const Store = {
-  get(key, fallback) {
-    try {
-      const raw = localStorage.getItem("bb_" + key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) {
-      return fallback;
-    }
-  },
-  set(key, value) {
-    localStorage.setItem("bb_" + key, JSON.stringify(value));
-  },
-
-  // ----- Users & auth -----
-  users() {
-    const list = this.get("users", null);
-    if (list) return list;
-    const seed = [
-      { id: 1, name: "Admin", email: "admin@beanbrew.com", password: "admin123", role: "admin", points: 0 }
-    ];
-    this.set("users", seed);
-    return seed;
-  },
-  saveUsers(list) { this.set("users", list); },
-  currentUser() {
-    const id = this.get("session", null);
-    if (!id) return null;
-    return this.users().find(u => u.id === id) || null;
-  },
-  login(email, password) {
-    const user = this.users().find(u => u.email === email.toLowerCase() && u.password === password);
-    if (!user) return null;
-    this.set("session", user.id);
-    return user;
-  },
-  signup(name, email, password) {
-    const list = this.users();
-    if (list.some(u => u.email === email.toLowerCase())) return { error: "Email already registered" };
-    const user = { id: Date.now(), name, email: email.toLowerCase(), password, role: "customer", points: 0 };
-    list.push(user);
-    this.saveUsers(list);
-    this.set("session", user.id);
-    return { user };
-  },
-  logout() { localStorage.removeItem("bb_session"); },
-
-  // ----- Cart -----
-  cart() { return this.get("cart", []); },
-  saveCart(c) { this.set("cart", c); },
-  addToCart(item) {
-    const cart = this.cart();
-    const key = [item.id, item.size, (item.addons || []).join(","), item.note || ""].join("|");
-    const existing = cart.find(c => c.key === key);
-    if (existing) existing.qty += item.qty || 1;
-    else cart.push({ ...item, key, qty: item.qty || 1 });
-    this.saveCart(cart);
-  },
-  updateQty(key, delta) {
-    let cart = this.cart();
-    const line = cart.find(c => c.key === key);
-    if (!line) return;
-    line.qty += delta;
-    if (line.qty <= 0) cart = cart.filter(c => c.key !== key);
-    this.saveCart(cart);
-  },
-  clearCart() { this.saveCart([]); },
-
-  // ----- Favorites -----
-  favorites() { return this.get("favorites", []); },
-  toggleFavorite(id) {
-    let fav = this.favorites();
-    fav = fav.includes(id) ? fav.filter(f => f !== id) : [...fav, id];
-    this.set("favorites", fav);
-    return fav;
-  },
-
-  // ----- Orders -----
-  orders() { return this.get("orders", []); },
-  saveOrders(list) { this.set("orders", list); },
-  placeOrder(data) {
-    const orders = this.orders();
-    const order = {
-      id: "BB" + (1000 + orders.length + 1),
-      items: this.cart(),
-      total: data.total,
-      customer: data.customer,
-      phone: data.phone,
-      address: data.address,
-      payment: data.payment,
-      notes: data.notes || "",
-      status: "placed",
-      userEmail: data.userEmail || "guest",
-      createdAt: new Date().toISOString()
-    };
-    orders.unshift(order);
-    this.saveOrders(orders);
-    this.clearCart();
-    return order;
-  },
-  updateOrderStatus(id, status) {
-    const orders = this.orders();
-    const o = orders.find(x => x.id === id);
-    if (o) o.status = status;
-    this.saveOrders(orders);
-  },
-
-  // ----- Reviews -----
-  reviews() { return this.get("reviews", DEMO_REVIEWS); },
-  addReview(r) {
-    const list = this.reviews();
-    list.unshift({ ...r, date: new Date().toISOString().slice(0, 10) });
-    this.set("reviews", list);
-  },
-
-  // ----- Loyalty -----
-  addPoints(email, pts) {
-    const list = this.users();
-    const u = list.find(x => x.email === email);
-    if (u) { u.points = (u.points || 0) + pts; this.saveUsers(list); }
-  }
+// Store helpers: localStorage data, auth, cart, favorites, orders, reviews, points
+const KEYS = {
+  users: 'bb_users',
+  session: 'bb_session',
+  cart: 'bb_cart',
+  favorites: 'bb_favorites',
+  orders: 'bb_orders',
+  reviews: 'bb_reviews'
 };
+
+function readJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function writeJSON(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+// ---------- Users & Auth ----------
+function users() {
+  const list = readJSON(KEYS.users, null);
+  if (list) return list;
+  // Seed an admin account and a demo customer
+  const seed = [
+    { name: 'Admin', email: 'admin@brewbean.com', password: 'admin123', role: 'admin', points: 0 },
+    { name: 'Demo User', email: 'demo@brewbean.com', password: 'demo123', role: 'customer', points: 50 }
+  ];
+  writeJSON(KEYS.users, seed);
+  return seed;
+}
+
+function saveUsers(list) {
+  writeJSON(KEYS.users, list);
+}
+
+function currentUser() {
+  const email = localStorage.getItem(KEYS.session);
+  if (!email) return null;
+  return users().find(u => u.email === email) || null;
+}
+
+function login(email, password) {
+  const user = users().find(u => u.email === email.trim().toLowerCase() && u.password === password);
+  if (!user) return { ok: false, message: 'Wrong email or password.' };
+  localStorage.setItem(KEYS.session, user.email);
+  return { ok: true, user };
+}
+
+function signup(name, email, password) {
+  const clean = email.trim().toLowerCase();
+  const list = users();
+  if (list.some(u => u.email === clean)) {
+    return { ok: false, message: 'This email is already registered.' };
+  }
+  const user = { name: name.trim(), email: clean, password, role: 'customer', points: 10 };
+  list.push(user);
+  saveUsers(list);
+  localStorage.setItem(KEYS.session, user.email);
+  return { ok: true, user };
+}
+
+function logout() {
+  localStorage.removeItem(KEYS.session);
+}
+
+// ---------- Cart ----------
+function cart() {
+  return readJSON(KEYS.cart, []);
+}
+
+function saveCart(list) {
+  writeJSON(KEYS.cart, list);
+}
+
+function addToCart(itemId) {
+  const list = cart();
+  const found = list.find(i => i.id === itemId);
+  if (found) found.qty += 1;
+  else list.push({ id: itemId, qty: 1 });
+  saveCart(list);
+}
+
+function updateQty(itemId, qty) {
+  let list = cart();
+  if (qty <= 0) list = list.filter(i => i.id !== itemId);
+  else {
+    const found = list.find(i => i.id === itemId);
+    if (found) found.qty = qty;
+  }
+  saveCart(list);
+}
+
+function clearCart() {
+  saveCart([]);
+}
+
+// ---------- Favorites ----------
+function favorites() {
+  return readJSON(KEYS.favorites, []);
+}
+
+function saveFavorites(list) {
+  writeJSON(KEYS.favorites, list);
+}
+
+function toggleFavorite(itemId) {
+  let list = favorites();
+  if (list.includes(itemId)) list = list.filter(id => id !== itemId);
+  else list.push(itemId);
+  saveFavorites(list);
+  return list.includes(itemId);
+}
+
+// ---------- Orders ----------
+function orders() {
+  return readJSON(KEYS.orders, []);
+}
+
+function saveOrders(list) {
+  writeJSON(KEYS.orders, list);
+}
+
+function getOrderById(id) {
+  return orders().find(o => o.id === id) || null;
+}
+
+function placeOrder(customerName, pickupType, note) {
+  const user = currentUser();
+  const items = cart();
+  if (!items.length) return { ok: false, message: 'Your cart is empty.' };
+
+  const detailed = items.map(i => {
+    const item = MENU_ITEMS.find(m => m.id === i.id);
+    return { id: i.id, name: item.name, price: item.price, qty: i.qty };
+  });
+  const total = detailed.reduce((sum, i) => sum + i.price * i.qty, 0);
+
+  const order = {
+    id: 'ORD' + Date.now().toString().slice(-6),
+    customer: customerName,
+    email: user ? user.email : 'guest',
+    items: detailed,
+    total: Number(total.toFixed(2)),
+    pickupType: pickupType,
+    note: note || '',
+    status: 'Received',
+    createdAt: new Date().toISOString()
+  };
+
+  const list = orders();
+  list.unshift(order);
+  saveOrders(list);
+  clearCart();
+
+  // Loyalty points: 1 point per dollar spent
+  if (user) addPoints(user.email, Math.floor(total));
+
+  return { ok: true, order };
+}
+
+function updateOrderStatus(orderId, status) {
+  const list = orders();
+  const order = list.find(o => o.id === orderId);
+  if (order) {
+    order.status = status;
+    saveOrders(list);
+  }
+}
+
+// ---------- Reviews ----------
+function reviews() {
+  const list = readJSON(KEYS.reviews, null);
+  if (list) return list;
+  writeJSON(KEYS.reviews, SEED_REVIEWS);
+  return SEED_REVIEWS.slice();
+}
+
+function addReview(name, rating, text) {
+  const list = reviews();
+  list.unshift({
+    id: Date.now(),
+    name: name.trim() || 'Guest',
+    rating: rating,
+    text: text.trim(),
+    date: new Date().toISOString().slice(0, 10)
+  });
+  writeJSON(KEYS.reviews, list);
+}
+
+// ---------- Loyalty points ----------
+function addPoints(email, amount) {
+  const list = users();
+  const user = list.find(u => u.email === email);
+  if (user) {
+    user.points = (user.points || 0) + amount;
+    saveUsers(list);
+  }
+}
+
+function getPoints(email) {
+  const user = users().find(u => u.email === email);
+  return user ? user.points || 0 : 0;
+}
