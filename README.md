@@ -1,2 +1,5 @@
-# codeaibc-madihamajeedaibc-warehouse
-warehouse by madiha
+# warehouse
+
+Built by **madiha** with CodeAIBC Studio.
+
+Live website: https://codeaibc.commandercity.org/madihamajeedaibc/warehouse/
